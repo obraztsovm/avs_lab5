@@ -1,0 +1,68 @@
+services:
+  postgres:
+    image: pgvector/pgvector:0.7.0-pg15
+    env_file:
+      - .env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z
+    env_file:
+      - .env
+    command: server /data --console-address ":9001"
+    ports:
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  init:
+    build: .
+    env_file:
+      - .env
+    command: python -m scripts.init_db
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    volumes:
+      - init_status:/status
+
+  api:
+    build: .
+    env_file:
+      - .env
+    command: python -m app.api
+    ports:
+      - "127.0.0.1:5000:5000"
+    depends_on:
+      init:
+        condition: service_started
+    volumes:
+      - init_status:/status
+
+  ui:
+    build: .
+    env_file:
+      - .env
+    command: python -m app.ui
+    ports:
+      - "127.0.0.1:7860:7860"
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
+  minio_data:
+  init_status:
